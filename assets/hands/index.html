@@ -1,0 +1,47 @@
+<!doctype html><meta charset="utf-8">
+<video id="v" autoplay playsinline muted></video>
+<script src="hands.js"></script>
+<script>
+(async function () {
+  try {
+    const ar = location.search.startsWith('?ar');
+    const full = location.search.endsWith('-full');
+    const video = document.getElementById('v');
+    const still = new Image();
+    let aspect = 4 / 3;
+    if (!ar) {
+      video.srcObject = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 } }
+      });
+      await video.play();
+      aspect = video.videoWidth / video.videoHeight;
+    }
+    const hands = new Hands({ locateFile: f => f });
+    hands.setOptions({ maxNumHands: 1, modelComplexity: full ? 1 : 0, selfieMode: false,
+      minDetectionConfidence: 0.7, minTrackingConfidence: 0.65 });
+    hands.onResults(r => {
+      const h = r.multiHandLandmarks && r.multiHandLandmarks[0];
+      MQ.onHand(h ? h.map(p => p.x.toFixed(4) + ',' + p.y.toFixed(4) + ',' + p.z.toFixed(4)).join(',') : '',
+        ar ? aspect : video.videoWidth / video.videoHeight);
+    });
+    await hands.initialize();
+    MQ.onStatus('ok');
+    async function loop() {
+      try {
+        if (ar) {
+          const data = MQ.nextFrame();
+          if (data) {
+            still.src = 'data:image/jpeg;base64,' + data;
+            await still.decode();
+            aspect = still.width / still.height;
+            await hands.send({ image: still });
+          }
+        } else await hands.send({ image: video });
+      } catch (e) { MQ.onStatus('Error: ' + e.message); return; }
+      setTimeout(loop, MQ.delay());
+    }
+    loop();
+  } catch (e) { MQ.onStatus('Error: ' + e.name + ' ' + e.message); }
+})();
+</script>
